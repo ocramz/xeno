@@ -16,6 +16,7 @@ module Xeno.DOM
   , children
   ) where
 
+import           Control.Monad (when)
 import           Control.Monad.ST
 import           Control.Spork
 import           Data.ByteString          (ByteString)
@@ -63,6 +64,7 @@ parse str =
             vecRef <- newSTRef nil
             sizeRef <- newSTRefU 0
             parentRef <- newSTRefU 0
+            depthRef <- newSTRefU (0 :: Int)
             process Process {
 #if MIN_VERSION_bytestring(0,11,0)
                 openF = \(BS name_start name_len) -> do
@@ -81,7 +83,9 @@ parse str =
                               writeSTRef vecRef v'
                               return v'
                      tag_parent <- readSTRefU parentRef
-                     do writeSTRefU parentRef index
+                     depth <- readSTRefU depthRef
+                     do writeSTRefU depthRef (depth + 1)
+                        writeSTRefU parentRef index
                         writeSTRefU sizeRef (index + 5)
                      do UMV.unsafeWrite v' index tag
                         UMV.unsafeWrite v' (index + 1) tag_parent
@@ -130,14 +134,17 @@ parse str =
                         UMV.unsafeWrite v' (index + 1) (distance text_start offset0)
                         UMV.unsafeWrite v' (index + 2) text_len
               , closeF = \_ -> do
-                     v <- readSTRef vecRef
-                     -- Set the tag_end slot of the parent.
-                     parent <- readSTRefU parentRef
-                     index <- readSTRefU sizeRef
-                     UMV.unsafeWrite v (parent + 4) index
-                     -- Pop the stack and return to the parent element.
-                     previousParent <- UMV.unsafeRead v (parent + 1)
-                     writeSTRefU parentRef previousParent
+                     depth <- readSTRefU depthRef
+                     when (depth > 0) $ do
+                       writeSTRefU depthRef (depth - 1)
+                       v <- readSTRef vecRef
+                       -- Set the tag_end slot of the parent.
+                       parent <- readSTRefU parentRef
+                       index <- readSTRefU sizeRef
+                       UMV.unsafeWrite v (parent + 4) index
+                       -- Pop the stack and return to the parent element.
+                       previousParent <- UMV.unsafeRead v (parent + 1)
+                       writeSTRefU parentRef previousParent
 #if MIN_VERSION_bytestring(0,11,0)
               , cdataF = \(BS cdata_start cdata_len) -> do
 #else

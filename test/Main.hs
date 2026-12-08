@@ -47,6 +47,14 @@ spec = do
     it "Leading whitespace characters are accepted by parse" $ 
       isRight (parse "\n<a></a>") `shouldBe` True
 
+    it "Unmatched close tags are ignored and do not corrupt memory" $ do
+      isRight (parse "</a></a>") `shouldBe` False
+      -- Text far from the start of the input, followed by unmatched close tags:
+      -- the parent index must never be derived from uninitialised vector slots.
+      let padded = BS.concat ["<!--", BS.replicate 200000 120, "-->y</a></a>"]
+      isRight (parse padded) `shouldBe` False
+      isRight (parse (BS.concat ["</a>", "<r/>"])) `shouldBe` True
+
     let doc =
               parse
                 "<root><test id=\"1\" extra=\"2\" />\n<test id=\"2\" /><b><test id=\"3\" /></b><test id=\"4\" /><test /></root>"
